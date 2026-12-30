@@ -1,6 +1,5 @@
 import fs from "fs";
 import path from "path";
-import OpenAI from "openai";
 import {
   IntakeInput,
   StageAResponse,
@@ -22,13 +21,15 @@ import {
   DomainCategory,
 } from "./curriculum-synthesizer";
 import { createSearchFallback } from "./youtube";
-
-// Initialize OpenAI client strictly from server environment variables
-function getOpenAIClient(): OpenAI | null {
-  const key = process.env.OPENAI_API_KEY;
-  if (!key) return null;
-  return new OpenAI({ apiKey: key, maxRetries: 0 });
-}
+import { completeJSON, getLLMProvider } from "./llm";
+import {
+  CheckpointsOutput,
+  DiagnosticOutput,
+  DiscourseOutput,
+  PlanOutput,
+  ReplanOutput,
+  VideoSelectionOutput,
+} from "./llm-schemas";
 
 /**
  * Load system prompt markdown from /prompts
@@ -52,19 +53,19 @@ export function sanitizeInput(text: string, maxLength = 300): string {
 }
 
 /**
- * Stage A: Plan Skeleton Generator via GPT-4o with Intelligent Dynamic Synthesis Fallback
+ * Stage A: Plan Skeleton Generator via the configured LLM with Intelligent Dynamic Synthesis Fallback
  */
 export async function generatePlanSkeleton(
   intake: IntakeInput
 ): Promise<StageAResponse> {
-  const client = getOpenAIClient();
+  const provider = getLLMProvider();
   const systemPrompt = loadPrompt("stage_a_plan_v1.md");
 
   const sanitizedGoal = sanitizeInput(intake.goal, 300);
   const sanitizedSpeciality = sanitizeInput(intake.speciality || "", 300);
 
-  // If no OpenAI API Key is provided or invalid, produce a domain-specific structured curriculum
-  if (!client) {
+  // If no LLM provider is configured, produce a domain-specific structured curriculum
+  if (!provider) {
     return synthesizeDynamicPlan(intake, sanitizedGoal, sanitizedSpeciality);
   }
 
@@ -82,18 +83,13 @@ export async function generatePlanSkeleton(
   // Retry loop (max 2 retries)
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const response = await client.chat.completions.create({
-        model: "gpt-4o",
+      const parsed = await completeJSON(provider, {
+        system: systemPrompt,
+        user: `Generate the curriculum plan for this request:\n${userMessage}`,
+        schema: PlanOutput,
+        effort: "medium",
         temperature: 0.3,
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: `Generate the curriculum plan for this request:\n${userMessage}` },
-        ],
-        response_format: { type: "json_object" },
       });
-
-      const raw = response.choices[0]?.message?.content || "{}";
-      const parsed = JSON.parse(raw);
       const validated = StageAResponseSchema.parse(parsed);
       return validated;
     } catch (err: any) {
@@ -116,7 +112,7 @@ export async function generatePlanSkeleton(
 }
 
 /**
- * Stage C: Video Selection via GPT-4o
+ * Stage C: Video Selection via the configured LLM
  */
 export async function selectVideosWithLLM(
   session: Session,
@@ -137,11 +133,11 @@ export async function selectVideosWithLLM(
     throw new Error("No candidates provided");
   }
 
-  const client = getOpenAIClient();
+  const provider = getLLMProvider();
   const systemPrompt = loadPrompt("stage_c_video_selection_v1.md");
 
-  // Fallback if no OpenAI client or candidates < 2
-  if (!client || candidates.length === 1) {
+  // Fallback if no LLM provider or candidates < 2
+  if (!provider || candidates.length === 1) {
     const primaryCandidate = candidates[0];
     const distinctAlt = candidates.find((c) => c.id !== primaryCandidate.id);
     const altCandidate = distinctAlt || candidates[1];
@@ -188,28 +184,21 @@ export async function selectVideosWithLLM(
   }));
 
   try {
-    const response = await client.chat.completions.create({
-      model: "gpt-4o",
+    const parsed = await completeJSON(provider, {
+      system: systemPrompt,
+      user: JSON.stringify({
+        sessionTitle: session.title,
+        objective: session.objective,
+        level: userLevel,
+        concepts: session.concepts,
+        candidates: topCandidates,
+      }),
+      schema: VideoSelectionOutput,
+      effort: "low",
       temperature: 0.3,
-      messages: [
-        { role: "system", content: systemPrompt },
-        {
-          role: "user",
-          content: JSON.stringify({
-            sessionTitle: session.title,
-            objective: session.objective,
-            level: userLevel,
-            concepts: session.concepts,
-            candidates: topCandidates,
-          }),
-        },
-      ],
-      response_format: { type: "json_object" },
     });
-
-    const parsed = JSON.parse(response.choices[0]?.message?.content || "{}");
-    const primaryId = parsed.primaryVideoId;
-    const alternateId = parsed.alternateVideoId;
+    const primaryId = parsed.primaryVideoId ?? "";
+    const alternateId = parsed.alternateVideoId ?? "";
 
     const candMap = new Map(candidates.map((c) => [c.id, c]));
     const primaryCand = candMap.get(primaryId) || candidates[0];
@@ -287,7 +276,7 @@ export async function selectVideosWithLLM(
 }
 
 /**
- * Stage D: Checkpoint Generator via GPT-4o with Domain-Aware Synthesis Fallback
+ * Stage D: Checkpoint Generator via the configured LLM with Domain-Aware Synthesis Fallback
  */
 export async function generateSessionCheckpoints(
   sessionTitle: string,
@@ -295,28 +284,21 @@ export async function generateSessionCheckpoints(
   concepts: string[],
   level: string
 ): Promise<CheckpointQuestion[]> {
-  const client = getOpenAIClient();
+  const provider = getLLMProvider();
   const systemPrompt = loadPrompt("stage_d_checkpoints_v1.md");
 
-  if (!client) {
+  if (!provider) {
     return generateLocalFallbackCheckpoints(sessionTitle, concepts);
   }
 
   try {
-    const response = await client.chat.completions.create({
-      model: "gpt-4o",
+    const parsed = await completeJSON(provider, {
+      system: systemPrompt,
+      user: JSON.stringify({ sessionTitle, objective, concepts, level }),
+      schema: CheckpointsOutput,
+      effort: "low",
       temperature: 0.5,
-      messages: [
-        { role: "system", content: systemPrompt },
-        {
-          role: "user",
-          content: JSON.stringify({ sessionTitle, objective, concepts, level }),
-        },
-      ],
-      response_format: { type: "json_object" },
     });
-
-    const parsed = JSON.parse(response.choices[0]?.message?.content || "{}");
     const questions = parsed.questions || [];
     return questions.map((q: any, idx: number) =>
       CheckpointQuestionSchema.parse({
@@ -336,7 +318,7 @@ export async function generateSessionCheckpoints(
 }
 
 /**
- * Adaptive Replanning via GPT-4o
+ * Adaptive Replanning via the configured LLM
  */
 export async function generateAdaptiveReplan(params: {
   currentPlanTitle: string;
@@ -347,25 +329,21 @@ export async function generateAdaptiveReplan(params: {
   hoursPerWeek: number;
   phases: any[];
 }): Promise<ReplanPatch> {
-  const client = getOpenAIClient();
+  const provider = getLLMProvider();
   const systemPrompt = loadPrompt("replan_v1.md");
 
-  if (!client) {
+  if (!provider) {
     return generateLocalFallbackReplan(params);
   }
 
   try {
-    const response = await client.chat.completions.create({
-      model: "gpt-4o",
+    const parsed = await completeJSON(provider, {
+      system: systemPrompt,
+      user: JSON.stringify(params),
+      schema: ReplanOutput,
+      effort: "medium",
       temperature: 0.3,
-      messages: [
-        { role: "system", content: systemPrompt },
-        { role: "user", content: JSON.stringify(params) },
-      ],
-      response_format: { type: "json_object" },
     });
-
-    const parsed = JSON.parse(response.choices[0]?.message?.content || "{}");
     return ReplanPatchSchema.parse(parsed);
   } catch (e) {
     console.warn("Adaptive replan failed, falling back to local patch:", e);
@@ -377,28 +355,21 @@ export async function generateAdaptiveReplan(params: {
  * Diagnostic Engine: Progressive Domain-Specific Questions
  */
 export async function generateDiagnosticQuestions(topic: string): Promise<DiagnosticQuestion[]> {
-  const client = getOpenAIClient();
+  const provider = getLLMProvider();
   const systemPrompt = loadPrompt("diagnostic_v1.md");
 
-  if (!client) {
+  if (!provider) {
     return generateLocalDiagnosticQuestions(topic);
   }
 
   try {
-    const response = await client.chat.completions.create({
-      model: "gpt-4o",
+    const parsed = await completeJSON(provider, {
+      system: systemPrompt,
+      user: `Generate 5 progressive diagnostic questions for: "${sanitizeInput(topic, 100)}" spanning Beginner, Some experience, Intermediate, and Advanced.`,
+      schema: DiagnosticOutput,
+      effort: "low",
       temperature: 0.3,
-      messages: [
-        { role: "system", content: systemPrompt },
-        {
-          role: "user",
-          content: `Generate 5 progressive diagnostic questions for: "${sanitizeInput(topic, 100)}" spanning Beginner, Some experience, Intermediate, and Advanced.`,
-        },
-      ],
-      response_format: { type: "json_object" },
     });
-
-    const parsed = JSON.parse(response.choices[0]?.message?.content || "{}");
     return (parsed.questions || []).map((q: any, i: number) => ({
       id: `diag_${i + 1}`,
       levelTarget: q.levelTarget || "Intermediate",
@@ -1046,7 +1017,7 @@ function generateLocalFallbackReplan(params: any): ReplanPatch {
 }
 
 /**
- * Generate in-depth Theoretical Discourse via GPT-4o with Domain-Aware Synthesis Fallback
+ * Generate in-depth Theoretical Discourse via the configured LLM with Domain-Aware Synthesis Fallback
  */
 export async function generateTheoreticalDiscourse(params: {
   sessionTitle: string;
@@ -1057,36 +1028,24 @@ export async function generateTheoreticalDiscourse(params: {
   goal?: string;
   speciality?: string;
 }): Promise<TheoreticalDiscourse> {
-  const client = getOpenAIClient();
+  const provider = getLLMProvider();
   const systemPrompt = loadPrompt("discourse_v1.md");
 
-  if (!client) {
+  if (!provider) {
     return generateFallbackDiscourse(params);
   }
 
   try {
-    const response = await client.chat.completions.create({
-      model: "gpt-4o",
+    const parsed = await completeJSON(provider, {
+      system: systemPrompt,
+      user: `Produce an authoritative, deeply rigorous theoretical discourse for this session:\n${JSON.stringify(params, null, 2)}`,
+      schema: DiscourseOutput,
+      effort: "medium",
       temperature: 0.35,
-      messages: [
-        { role: "system", content: systemPrompt },
-        {
-          role: "user",
-          content: `Produce an authoritative, deeply rigorous theoretical discourse for this session:\n${JSON.stringify(
-            params,
-            null,
-            2
-          )}`,
-        },
-      ],
-      response_format: { type: "json_object" },
     });
-
-    const raw = response.choices[0]?.message?.content || "{}";
-    const parsed = JSON.parse(raw);
     return TheoreticalDiscourseSchema.parse(parsed);
   } catch (err: any) {
-    console.warn("GPT-4o discourse generation error, using domain fallback synthesizer:", err?.message || err);
+    console.warn("LLM discourse generation error, using domain fallback synthesizer:", err?.message || err);
     return generateFallbackDiscourse(params);
   }
 }

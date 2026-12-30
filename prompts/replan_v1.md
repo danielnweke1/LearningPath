@@ -10,13 +10,13 @@ Respond ONLY with a valid JSON object matching:
   "explanation": "string (2-3 sentences)",
   "modifications": [
     {
-      "type": "added | removed | reordered | modified",
-      "sessionId": "string",
-      "description": "string"
+      "type": "add | remove | modify",
+      "phaseId": "string (id of the affected phase)",
+      "weekNumber": 1,
+      "sessionId": "string (omit when adding a session)",
+      "changes": "string (what changes and why)"
     }
-  ],
-  "pacingDeltaWeeks": 0,
-  "revisedTotalWeeks": 8
+  ]
 }
 ```
 
@@ -27,7 +27,7 @@ Respond ONLY with a valid JSON object matching:
    - Changed: updated session objectives, adjusted time, or adjusted search queries.
    - Added: supplemental prerequisite sessions (if user is stuck/too hard) or advanced extension sessions (if user is finding it too easy).
    - Removed: non-essential sessions trimmed if the user is running out of weeks.
-   - Reordered: adjust sequence if dependency order needs bridging.
+   - Reordered: adjust sequence if dependency order needs bridging (use type "modify").
 3. Provide a clear, human-readable summary explanation (2-3 sentences) detailing:
    - What changed.
    - Why this change optimizes their target timeline without sacrificing core competency.

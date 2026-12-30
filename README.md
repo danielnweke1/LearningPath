@@ -1,7 +1,7 @@
 # LearningPath 🧭
 
 > **Adaptive Study Roadmaps Anchored in Vetted Video Lectures.**  
-> Transform any learning goal into a structured, chronological masterclass — powered by **GPT-4o** and the **YouTube Data API v3**.
+> Transform any learning goal into a structured, chronological masterclass — powered by **Claude** or **GPT-4o** and the **YouTube Data API v3**.
 
 [![Next.js](https://img.shields.io/badge/Next.js-16.0-black?style=flat&logo=next.js)](https://nextjs.org/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.0-blue?style=flat&logo=typescript)](https://www.typescriptlang.org/)
@@ -57,12 +57,22 @@ cp .env.example .env.local
 Open `.env.local` and add your API keys:
 
 ```env
-# 1. OpenAI API Key for GPT-4o curriculum generation & theoretical treatises
-OPENAI_API_KEY=your_openai_api_key_here
+# 1. AI provider: set ONE of these
+ANTHROPIC_API_KEY=your_anthropic_api_key_here
+# OPENAI_API_KEY=your_openai_api_key_here
 
 # 2. YouTube Data API v3 Key for live search and video ranking
 YOUTUBE_API_KEY=your_youtube_api_key_here
 ```
+
+**Choosing the AI provider**
+
+| Variable | Effect |
+| :--- | :--- |
+| `ANTHROPIC_API_KEY` | Uses Claude when no OpenAI key is set |
+| `OPENAI_API_KEY` | Uses GPT-4o (wins if both keys are set) |
+| `LLM_PROVIDER` | `anthropic` or `openai`; overrides the rules above |
+| `ANTHROPIC_MODEL` | Claude model, 4.6 or later (default `claude-opus-5-6`) |
 
 > **Note**: Even without API keys, LearningPath runs smoothly with pre-computed instant demos (Cloud Security, Python Data Analysis, AI Engineering) and local synthesis fallbacks.
 
@@ -79,7 +89,20 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 ## 🔑 How to Get Your API Keys
 
 <details>
-<summary><strong>1. OpenAI API Key (GPT-4o)</strong></summary>
+<summary><strong>1a. Claude API access</strong></summary>
+
+On your own machine, sign in through the browser and set `LLM_PROVIDER=anthropic` in `.env.local`:
+
+```bash
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+To use a key instead, create one at [platform.claude.com](https://platform.claude.com/) and copy it into `ANTHROPIC_API_KEY` in `.env.local`. API usage is billed to your Claude Console organization. The default model, Claude Opus 5.6, requires 30-day data retention.
+
+</details>
+
+<details>
+<summary><strong>1b. OpenAI API Key (GPT-4o)</strong></summary>
 
 1. Visit [platform.openai.com](https://platform.openai.com/).
 2. Sign in or create an account.
@@ -180,7 +203,9 @@ LearningPath/
 │   │   └── ThemeToggle.tsx       # Light & dark mode toggle
 │   ├── lib/
 │   │   ├── curriculum-synthesizer.ts # Dynamic domain matrix & fallback synthesizer
-│   │   ├── openai.ts             # GPT-4o API integration & schema validation
+│   │   ├── openai.ts             # AI generation stages & schema validation
+│   │   ├── llm.ts                # Provider selection (Claude or OpenAI) & JSON completion
+│   │   ├── llm-schemas.ts        # Output schemas for Claude structured outputs
 │   │   ├── youtube.ts            # YouTube Data API client & relevance scorer
 │   │   ├── storage.ts            # LocalStorage persistence layer
 │   │   ├── ics.ts                # RFC 5545 iCalendar sync

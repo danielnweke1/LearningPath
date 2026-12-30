@@ -14,7 +14,7 @@ const STAGES = [
   { id: 2, label: "Calibrating session time budgets and prerequisite order" },
   { id: 3, label: "Querying YouTube Data API for candidate video lectures" },
   { id: 4, label: "Enriching view statistics and scoring candidate relevance" },
-  { id: 5, label: "Selecting primary and alternate videos with GPT-4o" },
+  { id: 5, label: "Selecting primary and alternate videos with AI" },
 ];
 
 export function GenerationProgress({

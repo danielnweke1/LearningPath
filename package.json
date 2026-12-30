@@ -10,6 +10,7 @@
     "snapshot-demos": "tsx scripts/snapshot-demos.ts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.25.0",
     "@tailwindcss/postcss": "^4.3.4",
     "clsx": "^2.1.1",
     "html2canvas": "^1.4.1",

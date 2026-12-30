@@ -166,7 +166,7 @@ export function HomePage({
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full border border-[var(--line)] bg-[var(--surface)] shadow-2xs mb-6 text-xs text-[var(--ink-muted)]">
             <span className="flex h-2 w-2 rounded-full bg-[var(--accent)]" />
             <span className="font-mono text-[11px] font-medium text-[var(--ink)]">
-              GPT-4o Architecture · Vetted Video Anchoring
+              AI Architecture · Vetted Video Anchoring
             </span>
           </div>
 
@@ -318,7 +318,7 @@ export function HomePage({
                 <Sparkles className="w-5 h-5 stroke-[1.75]" />
               </div>
               <h4 className="text-base font-serif font-bold text-[var(--ink)]">
-                GPT-4o Theoretical Treatises
+                AI Theoretical Treatises
               </h4>
               <p className="text-xs text-[var(--ink-muted)] leading-relaxed">
                 Deep academic treatises, mental models, common anti-patterns, and interactive multiple-choice checkpoint drills synthesized on-demand for every single session.
