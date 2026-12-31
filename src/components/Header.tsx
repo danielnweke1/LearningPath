@@ -24,6 +24,7 @@ interface HeaderProps {
   onOpenCommandPalette: () => void;
   onOpenShortcuts: () => void;
   onOpenExport: () => void;
+  onOpenPlans: () => void;
   isDemo?: boolean;
 }
 
@@ -40,6 +41,7 @@ export function Header({
   onOpenCommandPalette,
   onOpenShortcuts,
   onOpenExport,
+  onOpenPlans,
   isDemo = false,
 }: HeaderProps) {
   const progressRatio = totalSessions > 0 ? completedSessionsCount / totalSessions : 0;
@@ -109,6 +111,16 @@ export function Header({
 
         {/* Right Actions */}
         <div className="flex items-center gap-2 flex-shrink-0">
+          <button
+            onClick={onOpenPlans}
+            aria-label="My plans"
+            title="All your saved plans"
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs font-medium text-[var(--ink)] bg-[var(--surface-2)] border border-[var(--line)] hover:bg-[var(--line)] transition-colors cursor-pointer"
+          >
+            <BookOpen className="w-3.5 h-3.5 stroke-[1.5]" />
+            <span className="hidden sm:inline">My plans</span>
+          </button>
+
           {/* If on home and has active plan */}
           {isViewingHome && hasActivePlan && onResumePlan && (
             <button

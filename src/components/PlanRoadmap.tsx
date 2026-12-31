@@ -9,6 +9,7 @@ import {
   PlanProgress,
   ReplanPatch,
 } from "@/types/plan";
+import { getVersion } from "@/lib/versions";
 import { SessionDetail } from "./SessionDetail";
 import { ReplanDiffModal } from "./ReplanDiffModal";
 import {
@@ -26,6 +27,7 @@ import {
   AlertCircle,
   HelpCircle,
   Compass,
+  GitBranch,
   ChevronLeft,
   Play,
 } from "lucide-react";
@@ -37,6 +39,7 @@ interface PlanRoadmapProps {
   onUpdatePlan?: (newPlan: Plan) => void;
   onOpenCommandPalette: () => void;
   onOpenShortcuts: () => void;
+  onOpenVersions: () => void;
   isDemo?: boolean;
 }
 
@@ -47,6 +50,7 @@ export function PlanRoadmap({
   onUpdatePlan,
   onOpenCommandPalette,
   onOpenShortcuts,
+  onOpenVersions,
   isDemo = false,
 }: PlanRoadmapProps) {
   // Current active / selected session
@@ -444,6 +448,16 @@ export function PlanRoadmap({
 
         {/* Center / Right Controls: Auto-Follow Scroll Toggle & Session Nav */}
         <div className="flex items-center gap-2 sm:gap-3 flex-shrink-0">
+          <button
+            onClick={onOpenVersions}
+            title="Give feedback to create a better version, or switch between versions"
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium bg-[var(--accent)] text-white hover:opacity-90 transition-opacity cursor-pointer"
+          >
+            <GitBranch className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Improve plan</span>
+            <span className="font-mono">v{getVersion(plan).number}</span>
+          </button>
+
           {/* Auto-Follow Scroll Toggle Pill */}
           <button
             onClick={() => setAutoFollowScroll(!autoFollowScroll)}
@@ -789,6 +803,7 @@ export function PlanRoadmap({
               onUpdateSession={handleUpdateSession}
               planGoal={plan.intake?.goal || plan.title}
               planSpeciality={plan.intake?.speciality || ""}
+              learnerRequirements={plan.version?.feedback}
               aiMode={plan.intake?.aiMode}
               isDemo={isDemo}
             />
@@ -822,6 +837,7 @@ export function PlanRoadmap({
                   onUpdateSession={handleUpdateSession}
                   planGoal={plan.intake?.goal || plan.title}
                   planSpeciality={plan.intake?.speciality || ""}
+                  learnerRequirements={plan.version?.feedback}
                   aiMode={plan.intake?.aiMode}
                   isDemo={isDemo}
                 />

@@ -1,5 +1,6 @@
 import fs from "fs";
 import path from "path";
+import { ZodError } from "zod";
 import {
   AIMode,
   IntakeInput,
@@ -9,6 +10,7 @@ import {
   CheckpointQuestion,
   CheckpointQuestionSchema,
   ReplanPatch,
+  RevisionRequest,
   ReplanPatchSchema,
   DiagnosticQuestion,
   Session,
@@ -28,6 +30,7 @@ import {
   DiagnosticOutput,
   DiscourseOutput,
   PlanOutput,
+  RefinedPlanOutput,
   ReplanOutput,
   VideoSelectionOutput,
 } from "./llm-schemas";
@@ -115,6 +118,55 @@ export async function generatePlanSkeleton(
 }
 
 /**
+ * Builds a new version of a plan from learner feedback. Unlike a first plan this
+ * has no template fallback: a template would silently ignore the feedback.
+ */
+export async function refinePlanSkeleton(
+  intake: IntakeInput,
+  revision: RevisionRequest
+): Promise<StageAResponse> {
+  const provider = getLLMProvider();
+  if (!provider) {
+    throw new Error("Improving a plan needs an AI key. Add one to .env.local and try again.");
+  }
+
+  const request = {
+    goal: sanitizeInput(intake.goal, 300),
+    speciality: sanitizeInput(intake.speciality || "", 300),
+    growthIntent: intake.growthIntent,
+    currentLevel: intake.currentLevel,
+    hoursPerWeek: intake.hoursPerWeek,
+    targetWeeks: intake.targetWeeks,
+    learningStyle: intake.learningStyle,
+    revision: {
+      ...revision,
+      feedback: sanitizeInput(revision.feedback, 1000),
+    },
+  };
+
+  let lastError: unknown;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const parsed = await completeJSON(provider, {
+        system: `${loadPrompt("stage_a_plan_v1.md")}\n\n${loadPrompt("refine_v1.md")}`,
+        user: `Generate the improved curriculum plan for this request:\n${JSON.stringify(request)}`,
+        schema: RefinedPlanOutput,
+        task: "write",
+        mode: intake.aiMode,
+        effort: "medium",
+        temperature: 0.3,
+      });
+      return StageAResponseSchema.parse(parsed);
+    } catch (err) {
+      lastError = err;
+      console.warn(`Plan refinement attempt ${attempt + 1} failed:`, err);
+    }
+  }
+  const reason = lastError instanceof Error && !(lastError instanceof ZodError) ? ` (${lastError.message})` : "";
+  throw new Error(`The AI could not build a new version${reason}. Your current plan is unchanged.`);
+}
+
+/**
  * Stage C: Video Selection via the configured LLM
  */
 export async function selectVideosWithLLM(
@@ -131,7 +183,9 @@ export async function selectVideosWithLLM(
     score: number;
     viewCount: number;
   }>,
-  aiMode?: AIMode
+  aiMode?: AIMode,
+  /** Learner feedback a video must satisfy. With it, the model may reject every candidate. */
+  requirements: string[] = []
 ): Promise<{ primary: VideoRecommendation; alternate: VideoRecommendation }> {
   if (candidates.length === 0) {
     throw new Error("No candidates provided");
@@ -141,7 +195,7 @@ export async function selectVideosWithLLM(
   const systemPrompt = loadPrompt("stage_c_video_selection_v1.md");
 
   // Fallback if no LLM provider or candidates < 2
-  if (!provider || candidates.length === 1) {
+  if (!provider || (candidates.length === 1 && requirements.length === 0)) {
     const primaryCandidate = candidates[0];
     const distinctAlt = candidates.find((c) => c.id !== primaryCandidate.id);
     const altCandidate = distinctAlt || candidates[1];
@@ -178,12 +232,12 @@ export async function selectVideosWithLLM(
     };
   }
 
-  const topCandidates = candidates.slice(0, 5).map((c) => ({
+  const topCandidates = candidates.slice(0, requirements.length ? 10 : 5).map((c) => ({
     id: c.id,
     title: c.title,
     channel: c.channelTitle,
     duration: c.durationFormatted,
-    description: c.description.slice(0, 150),
+    description: c.description.slice(0, requirements.length ? 300 : 150),
     views: c.viewCount,
   }));
 
@@ -196,6 +250,7 @@ export async function selectVideosWithLLM(
         level: userLevel,
         concepts: session.concepts,
         candidates: topCandidates,
+        ...(requirements.length > 0 && { learnerRequirements: requirements }),
       }),
       schema: VideoSelectionOutput,
       task: "choose",
@@ -206,12 +261,28 @@ export async function selectVideosWithLLM(
     const primaryId = parsed.primaryVideoId ?? "";
     const alternateId = parsed.alternateVideoId ?? "";
 
+    if (requirements.length > 0 && primaryId === "") {
+      return {
+        primary: createSearchFallback(
+          session.search_queries[0] || session.title,
+          session.title,
+          session.target_video_minutes_range
+        ),
+        alternate: createSearchFallback(
+          session.search_queries[1] || `${session.title} lesson`,
+          `${session.title} (Alternate)`,
+          session.target_video_minutes_range
+        ),
+      };
+    }
+
     const candMap = new Map(candidates.map((c) => [c.id, c]));
     const primaryCand = candMap.get(primaryId) || candidates[0];
     const distinctAltCand =
       candMap.get(alternateId) ||
-      candidates.find((c) => c.id !== primaryCand.id) ||
-      candidates[1];
+      (requirements.length > 0
+        ? undefined
+        : candidates.find((c) => c.id !== primaryCand.id) || candidates[1]);
 
     return {
       primary: {
@@ -1045,6 +1116,7 @@ export async function generateTheoreticalDiscourse(params: {
   level?: string;
   goal?: string;
   speciality?: string;
+  learnerRequirements?: string[];
   aiMode?: AIMode;
 }): Promise<TheoreticalDiscourse> {
   const { aiMode, ...request } = params;

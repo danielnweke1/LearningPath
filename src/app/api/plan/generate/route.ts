@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { IntakeInputSchema, Plan, PlanSchema } from "@/types/plan";
+import { IntakeInputSchema, Plan, PlanSchema, RevisionRequestSchema } from "@/types/plan";
 import { checkRateLimit } from "@/lib/rate-limit";
-import { generatePlanSkeleton, selectVideosWithLLM } from "@/lib/openai";
-import { searchAndRankVideos, createSearchFallback } from "@/lib/youtube";
+import { generatePlanSkeleton, refinePlanSkeleton, selectVideosWithLLM } from "@/lib/openai";
+import { searchAndRankVideos, createSearchFallback, mentionsAny } from "@/lib/youtube";
 import { synthesizeDynamicPlan, extractSubjectTerm } from "@/lib/curriculum-synthesizer";
 
 export async function POST(req: NextRequest) {
@@ -28,7 +28,26 @@ export async function POST(req: NextRequest) {
     const intake = intakeParsed.data;
 
     // Stage A: Generate Plan Skeleton (strictly server-side via process.env)
-    let stageAResult = await generatePlanSkeleton(intake);
+    // or, when the learner sent feedback on an existing plan, its next version.
+    const revisionParsed = RevisionRequestSchema.optional().safeParse(body.revision);
+    if (!revisionParsed.success) {
+      return NextResponse.json(
+        { error: revisionParsed.error.issues[0]?.message || "Invalid feedback" },
+        { status: 400 }
+      );
+    }
+    const revision = revisionParsed.data;
+
+    let stageAResult = revision
+      ? await refinePlanSkeleton(intake, revision)
+      : await generatePlanSkeleton(intake);
+
+    if (revision && !stageAResult.plan) {
+      return NextResponse.json({
+        error: stageAResult.refusal_reason || undefined,
+        clarifying_question: stageAResult.clarifying_question || "what should change in the plan?",
+      });
+    }
 
     if (stageAResult.refusal_reason || !stageAResult.plan) {
       // Intelligently fallback to dynamic curriculum engine to ensure seamless user experience
@@ -71,7 +90,12 @@ export async function POST(req: NextRequest) {
       created_at: new Date().toISOString(),
     };
 
-    const targetSubject = extractSubjectTerm(intake.goal, intake.speciality);
+    const requirements = revision ? [...revision.earlierFeedback, revision.feedback] : [];
+    const subjectTerms = (stageAResult.video_rules?.subject_terms ?? []).filter((t) => t.trim());
+    const avoidTerms = stageAResult.video_rules?.avoid_terms ?? [];
+    const targetSubject = subjectTerms[0] || extractSubjectTerm(intake.goal, intake.speciality);
+    const missesSubject = (text: string) =>
+      !mentionsAny(text, subjectTerms.length > 0 ? subjectTerms : [targetSubject]);
 
     // Ensure all phase titles, week themes, and session titles reflect the exact domain subject
     if (targetSubject) {
@@ -102,13 +126,13 @@ export async function POST(req: NextRequest) {
           // Strictly anchor the search query to the target subject domain
           let rawQuery = session.search_queries[0] || `${session.title} tutorial`;
           let query = rawQuery;
-          if (targetSubject && !query.toLowerCase().includes(targetSubject.toLowerCase())) {
+          if (targetSubject && missesSubject(query)) {
             query = `${targetSubject} ${query}`;
           }
 
           let rawAltQuery = session.search_queries[1] || `${session.title} deep dive`;
           let altQuery = rawAltQuery;
-          if (targetSubject && !altQuery.toLowerCase().includes(targetSubject.toLowerCase())) {
+          if (targetSubject && missesSubject(altQuery)) {
             altQuery = `${targetSubject} ${altQuery}`;
           }
 
@@ -120,18 +144,39 @@ export async function POST(req: NextRequest) {
           const { candidates, isQuotaFallback } = await searchAndRankVideos(
             query,
             conceptsWithSubject,
-            session.target_video_minutes_range
+            session.target_video_minutes_range,
+            subjectTerms
           );
 
-          // Deduplicate: filter out any candidates already assigned to another session in this plan
-          const unusedCandidates = candidates.filter((c) => !usedVideoIds.has(c.id));
+          // Deduplicate: filter out any candidates already assigned to another session in this plan,
+          // and those the learner's feedback rules out
+          const isUsable = (c: (typeof candidates)[number]) =>
+            !usedVideoIds.has(c.id) && !mentionsAny(`${c.title} ${c.channelTitle}`, avoidTerms);
+          const unusedCandidates = candidates.filter(isUsable);
 
-          if (unusedCandidates.length >= 2 && !isQuotaFallback) {
+          // Feedback can rule out most results, so widen the search before giving up
+          if (revision && unusedCandidates.length < 3) {
+            const more = await searchAndRankVideos(
+              altQuery,
+              conceptsWithSubject,
+              session.target_video_minutes_range,
+              subjectTerms
+            );
+            const known = new Set(unusedCandidates.map((c) => c.id));
+            unusedCandidates.push(...more.candidates.filter((c) => isUsable(c) && !known.has(c.id)));
+          }
+
+          const canSelect = revision
+            ? unusedCandidates.length >= 1
+            : unusedCandidates.length >= 2 && !isQuotaFallback;
+
+          if (canSelect) {
             const selection = await selectVideosWithLLM(
               session,
               intake.currentLevel,
               unusedCandidates,
-              intake.aiMode
+              intake.aiMode,
+              requirements
             );
             session.video = selection.primary;
             session.alternate_video = selection.alternate;
@@ -176,7 +221,11 @@ export async function POST(req: NextRequest) {
     }
 
     const validated = PlanSchema.parse(initialPlan);
-    return NextResponse.json({ plan: validated });
+    return NextResponse.json({
+      plan: validated,
+      version_summary: stageAResult.version_summary || undefined,
+      previous_summary: stageAResult.previous_summary || undefined,
+    });
   } catch (err: any) {
     console.error("Plan generation error:", err);
     return NextResponse.json(

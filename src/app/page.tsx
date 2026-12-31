@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import {
   AIMode,
   Plan,
@@ -17,6 +17,9 @@ import { GenerationProgress } from "@/components/GenerationProgress";
 import { DiagnosticModal } from "@/components/DiagnosticModal";
 import { CommandPalette, ShortcutsModal } from "@/components/CommandPalette";
 import { ExportModal } from "@/components/ExportModal";
+import { PlansModal, SavedPlan } from "@/components/PlansModal";
+import { VersionsModal } from "@/components/VersionsModal";
+import { buildRevision, getFamily, getVersion } from "@/lib/versions";
 import { planStorage } from "@/lib/storage";
 import { DemoItem } from "@/lib/demos";
 import { AlertCircle } from "lucide-react";
@@ -63,6 +66,18 @@ export default function Home() {
   const [isExportOpen, setIsExportOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  // Versions of the open plan; null while the panel is closed
+  const [versionFamily, setVersionFamily] = useState<Plan[] | null>(null);
+  // Every saved plan; null while the list is closed
+  const [savedPlans, setSavedPlans] = useState<SavedPlan[] | null>(null);
+  const [feedbackDraft, setFeedbackDraft] = useState("");
+
+  // Lets late updates tell whether their plan is still the open one
+  const activePlanIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    activePlanIdRef.current = activePlan?.id ?? null;
+  }, [activePlan]);
+
   // Load existing plan from localStorage on startup
   useEffect(() => {
     async function initStorage() {
@@ -97,8 +112,36 @@ export default function Home() {
   };
 
   const handleUpdatePlan = async (newPlan: Plan) => {
-    setActivePlan(newPlan);
+    // Theory can finish loading after the learner has switched versions. Save it
+    // to its own plan without pulling them back.
+    const openId = activePlanIdRef.current;
+    if (openId === newPlan.id) setActivePlan(newPlan);
     await planStorage.savePlan(newPlan);
+    if (openId && openId !== newPlan.id) planStorage.setActivePlanId(openId);
+  };
+
+  const handleOpenVersions = async () => {
+    if (!activePlan) return;
+    setVersionFamily(getFamily(activePlan, await planStorage.listPlans()));
+  };
+
+  const handleOpenVersion = async (plan: Plan) => {
+    planStorage.setActivePlanId(plan.id);
+    setProgress(await planStorage.getProgress(plan.id));
+    setActivePlan(plan);
+    setVersionFamily(null);
+    setSavedPlans(null);
+    setErrorMessage(null);
+    setView("roadmap");
+  };
+
+  const handleOpenPlans = async () => {
+    const plans = await planStorage.listPlans();
+    setSavedPlans(
+      await Promise.all(
+        plans.map(async (plan) => ({ plan, progress: await planStorage.getProgress(plan.id) }))
+      )
+    );
   };
 
   const handleSelectDemo = async (demo: DemoItem) => {
@@ -122,7 +165,9 @@ export default function Home() {
     setView("roadmap");
   };
 
-  const handleStartCustomGeneration = async (input: IntakeInput) => {
+  const handleStartCustomGeneration = async (input: IntakeInput, source?: Plan) => {
+    const feedback = feedbackDraft.trim();
+    setVersionFamily(null);
     setErrorMessage(null);
     setIsGenerating(true);
     setGenerationParams({
@@ -132,10 +177,14 @@ export default function Home() {
     });
 
     try {
+      const revision = source
+        ? buildRevision(source, await planStorage.getProgress(source.id), feedback)
+        : undefined;
+
       const res = await fetch("/api/plan/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
+        body: JSON.stringify({ ...input, revision }),
       });
 
       const data = await res.json();
@@ -152,9 +201,33 @@ export default function Home() {
       }
 
       if (data.plan) {
-        await planStorage.savePlan(data.plan);
+        const newPlan: Plan = data.plan;
+        if (source) {
+          const parent = getVersion(source);
+          const family = getFamily(source, await planStorage.listPlans());
+          newPlan.version = {
+            number: Math.max(...family.map((p) => getVersion(p).number)) + 1,
+            rootId: parent.rootId,
+            parentId: source.id,
+            summary: data.version_summary || feedback.slice(0, 80),
+            feedback: [...parent.feedback, feedback],
+          };
+          // Plans made before versions existed get their short summary now
+          if (!source.version) {
+            const stored = (await planStorage.getPlan(source.id)) ?? source;
+            await planStorage.savePlan({
+              ...stored,
+              version: { ...parent, summary: data.previous_summary || parent.summary },
+            });
+          }
+          setFeedbackDraft("");
+        } else if (data.version_summary) {
+          newPlan.version = { ...getVersion(newPlan), summary: data.version_summary };
+        }
+
+        await planStorage.savePlan(newPlan);
         const newProgress: PlanProgress = {
-          planId: data.plan.id,
+          planId: newPlan.id,
           completedSessionIds: [],
           sessionFeedback: {},
           checkpointAnswers: {},
@@ -165,7 +238,7 @@ export default function Home() {
           lastActiveAt: new Date().toISOString(),
         };
         await planStorage.saveProgress(newProgress);
-        setActivePlan(data.plan);
+        setActivePlan(newPlan);
         setProgress(newProgress);
         setView("roadmap");
       }
@@ -218,6 +291,7 @@ export default function Home() {
         onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
         onOpenShortcuts={() => setIsShortcutsOpen(true)}
         onOpenExport={() => setIsExportOpen(true)}
+        onOpenPlans={handleOpenPlans}
         isDemo={activePlan?.isDemo}
       />
 
@@ -248,17 +322,19 @@ export default function Home() {
         />
       ) : view === "roadmap" && activePlan ? (
         <PlanRoadmap
+          key={activePlan.id}
           plan={activePlan}
           progress={progress}
           onUpdateProgress={handleUpdateProgress}
           onUpdatePlan={handleUpdatePlan}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
           onOpenShortcuts={() => setIsShortcutsOpen(true)}
+          onOpenVersions={handleOpenVersions}
           isDemo={activePlan.isDemo}
         />
       ) : view === "intake" ? (
         <LandingIntake
-          onSubmit={handleStartCustomGeneration}
+          onSubmit={(input) => handleStartCustomGeneration(input)}
           onSelectDemo={handleSelectDemo}
           onOpenDiagnostic={(topic, aiMode) => {
             setDiagnosticTopic(topic);
@@ -282,6 +358,29 @@ export default function Home() {
           onSelectDemo={handleSelectDemo}
           onOpenCommandPalette={() => setIsCommandPaletteOpen(true)}
           onOpenShortcuts={() => setIsShortcutsOpen(true)}
+        />
+      )}
+
+      {/* All saved plans */}
+      {savedPlans && (
+        <PlansModal
+          saved={savedPlans}
+          currentPlanId={activePlan?.id}
+          onClose={() => setSavedPlans(null)}
+          onOpen={handleOpenVersion}
+        />
+      )}
+
+      {/* Versions and feedback */}
+      {activePlan && versionFamily && (
+        <VersionsModal
+          family={versionFamily}
+          currentPlanId={activePlan.id}
+          feedback={feedbackDraft}
+          onFeedbackChange={setFeedbackDraft}
+          onClose={() => setVersionFamily(null)}
+          onOpenVersion={handleOpenVersion}
+          onImprove={(source, intake) => handleStartCustomGeneration(intake, source)}
         />
       )}
 

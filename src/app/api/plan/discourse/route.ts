@@ -12,6 +12,7 @@ const RequestSchema = z.object({
   level: z.string().default("Intermediate"),
   goal: z.string().optional(),
   speciality: z.string().optional(),
+  learnerRequirements: z.array(z.string().max(1000)).max(21).optional(),
   aiMode: AIModeSchema.optional(),
 });
 
@@ -44,6 +45,7 @@ export async function POST(req: NextRequest) {
       level: data.level,
       goal: data.goal,
       speciality: data.speciality,
+      learnerRequirements: data.learnerRequirements,
       aiMode: data.aiMode,
     });
 

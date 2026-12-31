@@ -92,6 +92,15 @@ npm run dev
 
 Open [http://localhost:3000](http://localhost:3000) in your browser.
 
+On macOS or Linux you can use the scripts instead:
+
+```bash
+./start.sh   # checks your API keys, then starts the app on 127.0.0.1 only
+./stop.sh
+```
+
+The key check sends one tiny request to each Claude model. Skip it with `./start.sh --skip-checks`.
+
 ---
 
 ## 🔑 How to Get Your API Keys
@@ -151,7 +160,12 @@ To use a key instead, create one at [platform.claude.com/keys/api-keys](https://
 - **Code Blueprints**: Syntax-highlighted code blocks with 1-click clipboard copy.
 - **Interactive Checkpoints**: Multiple-choice comprehension quizzes with instant feedback and explanations.
 
-### 4. Data Portability & Sync
+### 4. Versions & Saved Plans
+- **Improve plan**: Describe what to change (e.g. *"English to Pashto, no Urdu"*) and get a new version. Feedback steers lessons, video choices and theory, and carries forward to later versions. Needs an AI key.
+- **Version tree**: Every version keeps its own details and progress. Open or branch from any of them.
+- **My plans**: Reopen any plan saved in this browser.
+
+### 5. Data Portability & Sync
 - **No-Auth Browser Persistence**: Roadmaps and session progress are saved automatically in `localStorage`.
 - **Calendar Export**: Export your weekly sessions as an RFC 5545 `.ics` file to import into Google Calendar, Apple Calendar, or Outlook.
 - **Typeset PDF Export**: Download a print-ready PDF syllabus of your complete curriculum.
@@ -186,6 +200,7 @@ LearningPath/
 │   ├── stage_d_checkpoints_v1.md # Checkpoint quiz prompt
 │   ├── diagnostic_v1.md          # Diagnostic skill level tester
 │   ├── discourse_v1.md           # Theoretical treatise generator
+│   ├── refine_v1.md              # New plan version from learner feedback
 │   └── replan_v1.md              # Adaptive replanning engine
 ├── src/
 │   ├── app/
@@ -207,6 +222,8 @@ LearningPath/
 │   │   ├── CommandPalette.tsx    # Cmd+K quick search
 │   │   ├── DiagnosticModal.tsx   # Interactive skill level diagnostic
 │   │   ├── ExportModal.tsx       # PDF, Calendar (.ics), and JSON exporter
+│   │   ├── PlansModal.tsx        # List of all saved plans
+│   │   ├── VersionsModal.tsx     # Version tree and feedback form
 │   │   ├── ReplanDiffModal.tsx   # Adaptive replanning visual diff modal
 │   │   └── ThemeToggle.tsx       # Light & dark mode toggle
 │   ├── lib/
@@ -215,6 +232,7 @@ LearningPath/
 │   │   ├── llm.ts                # Provider selection (Claude or OpenAI) & JSON completion
 │   │   ├── llm-schemas.ts        # Output schemas for Claude structured outputs
 │   │   ├── youtube.ts            # YouTube Data API client & relevance scorer
+│   │   ├── versions.ts           # Version families and tree layout
 │   │   ├── storage.ts            # LocalStorage persistence layer
 │   │   ├── ics.ts                # RFC 5545 iCalendar sync
 │   │   └── pdf.ts                # Typeset PDF generator (jsPDF)

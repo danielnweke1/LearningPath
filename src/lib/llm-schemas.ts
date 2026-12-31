@@ -21,6 +21,7 @@ const PlanSessionOutput = z.object({
 export const PlanOutput = z.object({
   refusal_reason: z.string().nullable(),
   clarifying_question: z.string().nullable(),
+  version_summary: z.string(),
   plan: z
     .object({
       title: z.string(),
@@ -48,6 +49,14 @@ export const PlanOutput = z.object({
       ),
     })
     .nullable(),
+});
+
+export const RefinedPlanOutput = PlanOutput.extend({
+  previous_summary: z.string(),
+  video_rules: z.object({
+    subject_terms: z.array(z.string()),
+    avoid_terms: z.array(z.string()),
+  }),
 });
 
 export const VideoSelectionOutput = z.object({

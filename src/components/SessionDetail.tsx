@@ -70,6 +70,7 @@ interface SessionDetailProps {
   onUpdateSession?: (updatedSession: Session) => void;
   planGoal?: string;
   planSpeciality?: string;
+  learnerRequirements?: string[];
   aiMode?: AIMode;
   isDemo?: boolean;
   phaseNumber?: number;
@@ -90,6 +91,7 @@ export function SessionDetail({
   onUpdateSession,
   planGoal = "Mastering Engineering Systems",
   planSpeciality = "",
+  learnerRequirements,
   aiMode,
   isDemo = false,
   phaseNumber,
@@ -157,6 +159,7 @@ export function SessionDetail({
           goal: planGoal,
           speciality: planSpeciality,
           weekTheme: weekTheme || "",
+          learnerRequirements,
           aiMode,
         })
       );

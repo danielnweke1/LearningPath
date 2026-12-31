@@ -81,6 +81,8 @@ export function extractSubjectTerm(goal: string, speciality?: string): string {
     greek: "Greek",
     hebrew: "Hebrew",
     turkish: "Turkish",
+    pashto: "Pashto",
+    urdu: "Urdu",
     hindi: "Hindi",
     vietnamese: "Vietnamese",
     yoruba: "Yoruba",

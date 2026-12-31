@@ -11,6 +11,8 @@ Your task is to craft an exhaustive, intellectually rigorous, and publication-qu
 5. **REAL-WORLD ANTIPATTERNS & PITFALLS**: Explain at least two subtle failure modes that even experienced developers stumble into, and provide the exact architectural antidote.
 6. **SYSTEMS IMPLICATIONS**: Analyze trade-offs across latency, memory footprints, scalability, and complexity.
 
+7. **LEARNER REQUIREMENTS**: If the input has `learnerRequirements`, follow them (for example, a requested dialect or teaching language).
+
 ## Output JSON Schema
 You MUST return ONLY a valid JSON object matching this schema:
 ```json

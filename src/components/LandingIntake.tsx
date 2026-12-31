@@ -38,7 +38,7 @@ const GROWTH_INTENTS: GrowthIntent[] = [
   "Go deeper on a niche",
 ];
 
-const SKILL_LEVELS: SkillLevel[] = [
+export const SKILL_LEVELS: SkillLevel[] = [
   "Beginner",
   "Some experience",
   "Intermediate",
@@ -52,7 +52,7 @@ const LEARNING_STYLES: LearningStyle[] = [
   "Mixed",
 ];
 
-const AI_MODES: { value: AIMode | ""; label: string }[] = [
+export const AI_MODES: { value: AIMode | ""; label: string }[] = [
   { value: "", label: "Default (set in .env.local)" },
   { value: "economy", label: "Economy: Haiku, lowest cost" },
   { value: "balanced", label: "Balanced: Haiku and Sonnet" },
