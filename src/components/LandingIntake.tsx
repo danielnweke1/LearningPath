@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import {
+  AIMode,
   IntakeInput,
   GrowthIntent,
   SkillLevel,
@@ -22,7 +23,7 @@ import {
 interface LandingIntakeProps {
   onSubmit: (input: IntakeInput) => void;
   onSelectDemo: (demo: DemoItem) => void;
-  onOpenDiagnostic: (currentTopic: string) => void;
+  onOpenDiagnostic: (currentTopic: string, aiMode?: AIMode) => void;
   diagnosticVerdict?: { level: SkillLevel; reason: string; score: number } | null;
   isSubmitting?: boolean;
   initialGoal?: string;
@@ -37,7 +38,7 @@ const GROWTH_INTENTS: GrowthIntent[] = [
   "Go deeper on a niche",
 ];
 
-const SKILL_LEVELS: SkillLevel[] = [
+export const SKILL_LEVELS: SkillLevel[] = [
   "Beginner",
   "Some experience",
   "Intermediate",
@@ -49,6 +50,13 @@ const LEARNING_STYLES: LearningStyle[] = [
   "Hands-on projects",
   "Reading",
   "Mixed",
+];
+
+export const AI_MODES: { value: AIMode | ""; label: string }[] = [
+  { value: "", label: "Default (set in .env.local)" },
+  { value: "economy", label: "Economy: Haiku, lowest cost" },
+  { value: "balanced", label: "Balanced: Haiku and Sonnet" },
+  { value: "best", label: "Best: Sonnet, highest quality" },
 ];
 
 export function LandingIntake({
@@ -72,6 +80,7 @@ export function LandingIntake({
     "Video-first",
     "Hands-on projects",
   ]);
+  const [aiMode, setAiMode] = useState<AIMode | "">("");
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const toggleStyle = (style: LearningStyle) => {
@@ -101,6 +110,7 @@ export function LandingIntake({
       targetWeeks,
       learningStyle,
       diagnosticResult: diagnosticVerdict || undefined,
+      aiMode: aiMode || undefined,
     });
   };
 
@@ -212,7 +222,7 @@ export function LandingIntake({
                   </label>
                   <button
                     type="button"
-                    onClick={() => onOpenDiagnostic(goal || "Software Engineering")}
+                    onClick={() => onOpenDiagnostic(goal || "Software Engineering", aiMode || undefined)}
                     className="text-[11px] text-[var(--accent)] hover:underline inline-flex items-center gap-1 font-medium"
                   >
                     <HelpCircle className="w-3 h-3 stroke-[1.5]" />
@@ -226,7 +236,7 @@ export function LandingIntake({
                     </span>
                     <button
                       type="button"
-                      onClick={() => onOpenDiagnostic(goal || "Software Engineering")}
+                      onClick={() => onOpenDiagnostic(goal || "Software Engineering", aiMode || undefined)}
                       className="text-[10px] text-[var(--accent)] underline"
                     >
                       Retest
@@ -321,6 +331,31 @@ export function LandingIntake({
                   );
                 })}
               </div>
+            </div>
+
+            {/* AI Mode */}
+            <div>
+              <label
+                htmlFor="ai-mode-select"
+                className="block text-sm font-medium text-[var(--ink)] mb-1.5"
+              >
+                AI Mode
+              </label>
+              <select
+                id="ai-mode-select"
+                value={aiMode}
+                onChange={(e) => setAiMode(e.target.value as AIMode | "")}
+                className="w-full px-3.5 py-2.5 rounded-md border border-[var(--line)] bg-[var(--bg)] text-sm text-[var(--ink)] focus:outline-none focus:border-[var(--accent)]"
+              >
+                {AI_MODES.map((mode) => (
+                  <option key={mode.value} value={mode.value}>
+                    {mode.label}
+                  </option>
+                ))}
+              </select>
+              <span className="text-[11px] text-[var(--ink-muted)] mt-1 block">
+                Applies when the app is connected to Claude. Saved with the plan.
+              </span>
             </div>
 
             {/* Submit Action */}

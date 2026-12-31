@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import {
+  AIMode,
   Session,
   CheckpointQuestion,
   VideoRecommendation,
@@ -36,6 +37,28 @@ import {
   FileText,
 } from "lucide-react";
 
+// The desktop panel and mobile sheet are both mounted, so identical requests
+// share one call instead of paying for the same theory twice.
+const pendingDiscourse = new Map<string, Promise<{ discourse?: TheoreticalDiscourse }>>();
+
+function fetchDiscourse(body: string): Promise<{ discourse?: TheoreticalDiscourse }> {
+  const pending = pendingDiscourse.get(body);
+  if (pending) return pending;
+
+  const request = fetch("/api/plan/discourse", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body,
+  })
+    .then((res) => {
+      if (!res.ok) throw new Error(`Server returned ${res.status}`);
+      return res.json();
+    })
+    .finally(() => pendingDiscourse.delete(body));
+  pendingDiscourse.set(body, request);
+  return request;
+}
+
 interface SessionDetailProps {
   session: Session;
   isCompleted: boolean;
@@ -47,6 +70,8 @@ interface SessionDetailProps {
   onUpdateSession?: (updatedSession: Session) => void;
   planGoal?: string;
   planSpeciality?: string;
+  learnerRequirements?: string[];
+  aiMode?: AIMode;
   isDemo?: boolean;
   phaseNumber?: number;
   phaseTitle?: string;
@@ -66,6 +91,8 @@ export function SessionDetail({
   onUpdateSession,
   planGoal = "Mastering Engineering Systems",
   planSpeciality = "",
+  learnerRequirements,
+  aiMode,
   isDemo = false,
   phaseNumber,
   phaseTitle,
@@ -123,10 +150,8 @@ export function SessionDetail({
     setDiscourseError(null);
 
     try {
-      const res = await fetch("/api/plan/discourse", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const data = await fetchDiscourse(
+        JSON.stringify({
           sessionTitle: session.title,
           objective: session.objective,
           concepts: session.concepts,
@@ -134,24 +159,20 @@ export function SessionDetail({
           goal: planGoal,
           speciality: planSpeciality,
           weekTheme: weekTheme || "",
-        }),
-      });
-
-      if (!res.ok) {
-        throw new Error(`Server returned ${res.status}`);
-      }
-
-      const data = await res.json();
+          learnerRequirements,
+          aiMode,
+        })
+      );
       if (data.discourse && onUpdateSession) {
         const updated: Session = {
           ...session,
-          theory: data.discourse as TheoreticalDiscourse,
+          theory: data.discourse,
         };
         onUpdateSession(updated);
       }
     } catch (err: any) {
       console.warn("Discourse fetch failed:", err);
-      setDiscourseError("Unable to synthesize theoretical discourse. You can retry with GPT-4o below.");
+      setDiscourseError("Unable to synthesize theoretical discourse. You can retry with AI below.");
     } finally {
       setIsGeneratingDiscourse(false);
     }
@@ -244,7 +265,7 @@ export function SessionDetail({
               <span>·</span>
               <span className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded text-[10px] bg-[var(--accent-soft)] text-[var(--accent)] font-medium">
                 <Sparkles className="w-2.5 h-2.5" />
-                GPT-4o Theory
+                AI Theory
               </span>
             </>
           )}
@@ -471,7 +492,7 @@ export function SessionDetail({
         className="flex-1 min-h-0 overflow-y-auto p-4 space-y-6 overscroll-contain focus:outline-none"
       >
         {/* ========================================================================= */}
-        {/* TAB 1: THEORETICAL DISCOURSE (GPT-4o DEEP DIVE) */}
+        {/* TAB 1: THEORETICAL DISCOURSE (AI DEEP DIVE) */}
         {/* ========================================================================= */}
         {activeTab === "discourse" && (
           <div className="space-y-6 animate-in fade-in duration-200">
@@ -481,7 +502,7 @@ export function SessionDetail({
                 <div className="flex items-center gap-2 mb-1">
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono uppercase tracking-wider bg-[var(--accent-soft)] text-[var(--accent)] font-semibold border border-[var(--accent)]/30">
                     <Sparkles className="w-3 h-3" />
-                    GPT-4o Theoretical Treatise
+                    AI Theoretical Treatise
                   </span>
                 </div>
                 <h2 className="text-base font-serif font-medium text-[var(--ink)] leading-snug">
@@ -492,7 +513,7 @@ export function SessionDetail({
               <button
                 onClick={() => handleFetchDiscourse(true)}
                 disabled={isGeneratingDiscourse}
-                title="Regenerate deep discourse with GPT-4o"
+                title="Regenerate deep discourse with AI"
                 className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-mono rounded-lg border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-muted)] hover:text-[var(--ink)] hover:border-[var(--accent)] transition-colors disabled:opacity-50 cursor-pointer flex-shrink-0"
               >
                 <RotateCcw className={`w-3 h-3 ${isGeneratingDiscourse ? "animate-spin" : ""}`} />
@@ -508,7 +529,7 @@ export function SessionDetail({
                 </div>
                 <div className="space-y-2">
                   <h4 className="text-xs font-serif font-medium text-[var(--ink)]">
-                    Synthesizing Theoretical Discourse via GPT-4o...
+                    Synthesizing Theoretical Discourse via AI...
                   </h4>
                   <p className="text-[11px] text-[var(--ink-muted)] max-w-sm mx-auto leading-relaxed">
                     Formulating first-principles invariants, mechanical state transitions, and staff-level architectural trade-offs.
@@ -530,7 +551,7 @@ export function SessionDetail({
                     onClick={() => handleFetchDiscourse(true)}
                     className="text-[11px] underline font-medium hover:opacity-80 cursor-pointer"
                   >
-                    Click to retry GPT-4o synthesis
+                    Click to retry AI synthesis
                   </button>
                 </div>
               </div>

@@ -28,6 +28,10 @@ export const LearningStyleSchema = z.enum([
 ]);
 export type LearningStyle = z.infer<typeof LearningStyleSchema>;
 
+// Which Claude models to use: economy = Haiku, best = Sonnet, balanced = both
+export const AIModeSchema = z.enum(["economy", "balanced", "best"]);
+export type AIMode = z.infer<typeof AIModeSchema>;
+
 // Intake Input Schema
 export const IntakeInputSchema = z.object({
   goal: z.string().min(2, "Goal must be at least 2 characters").max(300),
@@ -44,6 +48,7 @@ export const IntakeInputSchema = z.object({
       score: z.number(),
     })
     .optional(),
+  aiMode: AIModeSchema.optional(),
 });
 export type IntakeInput = z.infer<typeof IntakeInputSchema>;
 
@@ -157,6 +162,41 @@ export const PhaseSchema = z.object({
 });
 export type Phase = z.infer<typeof PhaseSchema>;
 
+// Where a plan sits in its version tree. Plans without this are a version 1.
+export const PlanVersionSchema = z.object({
+  number: z.number(),
+  rootId: z.string(),
+  parentId: z.string().nullable(),
+  summary: z.string(),
+  /** Every request that shaped this version, oldest first. The last one created it. */
+  feedback: z.array(z.string()).default([]),
+});
+export type PlanVersion = z.infer<typeof PlanVersionSchema>;
+
+// Request to build a new version from an existing plan
+export const RevisionRequestSchema = z.object({
+  feedback: z.string().trim().min(3, "Please describe what to change").max(1000),
+  earlierFeedback: z.array(z.string().max(1000)).max(20).default([]),
+  previousPlan: z.object({
+    title: z.string(),
+    summary: z.string(),
+    weeks: z.array(
+      z.object({
+        number: z.number(),
+        theme: z.string(),
+        sessions: z.array(
+          z.object({
+            title: z.string(),
+            completed: z.boolean(),
+            video: z.string().optional(),
+          })
+        ),
+      })
+    ),
+  }),
+});
+export type RevisionRequest = z.infer<typeof RevisionRequestSchema>;
+
 // Full Plan Schema (Stage A + Attached Videos)
 export const PlanSchema = z.object({
   id: z.string(),
@@ -167,6 +207,7 @@ export const PlanSchema = z.object({
   phases: z.array(PhaseSchema),
   created_at: z.string(),
   isDemo: z.boolean().optional(),
+  version: PlanVersionSchema.optional(),
 });
 export type Plan = z.infer<typeof PlanSchema>;
 
@@ -174,6 +215,15 @@ export type Plan = z.infer<typeof PlanSchema>;
 export const StageAResponseSchema = z.object({
   refusal_reason: z.string().nullable().optional(),
   clarifying_question: z.string().nullable().optional(),
+  version_summary: z.string().nullable().optional(),
+  previous_summary: z.string().nullable().optional(),
+  video_rules: z
+    .object({
+      subject_terms: z.array(z.string()).default([]),
+      avoid_terms: z.array(z.string()).default([]),
+    })
+    .nullable()
+    .optional(),
   plan: z
     .object({
       title: z.string(),

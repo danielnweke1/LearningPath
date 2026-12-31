@@ -1,10 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { generateDiagnosticQuestions } from "@/lib/openai";
-import { SkillLevel } from "@/types/plan";
+import { AIModeSchema, SkillLevel } from "@/types/plan";
 
 const RequestSchema = z.object({
   topic: z.string().min(2),
+  aiMode: AIModeSchema.optional(),
 });
 
 const EvaluateSchema = z.object({
@@ -59,7 +60,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Topic is required" }, { status: 400 });
     }
 
-    const questions = await generateDiagnosticQuestions(parsed.data.topic);
+    const questions = await generateDiagnosticQuestions(parsed.data.topic, parsed.data.aiMode);
     return NextResponse.json({ questions });
   } catch (e: any) {
     console.error("Diagnostic API error:", e);

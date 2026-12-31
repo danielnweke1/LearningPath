@@ -66,7 +66,7 @@ const STOP_WORDS = new Set([
 export function extractPrimarySubject(query: string): string | null {
   const q = query.toLowerCase();
   const knownSubjects = [
-    "spanish", "french", "german", "japanese", "chinese", "mandarin", "italian", "korean", "portuguese", "russian", "arabic",
+    "spanish", "french", "german", "japanese", "chinese", "mandarin", "italian", "korean", "portuguese", "russian", "arabic", "pashto", "urdu", "hindi",
     "guitar", "piano", "violin", "drums", "bass", "singing", "vocal", "vocals", "ukulele", "flute", "saxophone",
     "react", "next.js", "nextjs", "vue", "svelte", "angular", "tailwind", "css", "html", "javascript", "typescript", "node", "nodejs",
     "python", "pandas", "numpy", "pytorch", "tensorflow", "scikit-learn", "fastapi", "django", "flask",
@@ -87,6 +87,14 @@ export function extractPrimarySubject(query: string): string | null {
   return tokens[0] || null;
 }
 
+/** True if any term starts a word in the text, so "Afghan" also matches "Afghanistan". */
+export function mentionsAny(text: string, terms: string[]): boolean {
+  return terms.some((term) => {
+    const escaped = term.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return escaped !== "" && new RegExp(`(^|[^\\p{L}\\p{N}])${escaped}`, "iu").test(text);
+  });
+}
+
 /**
  * Deterministic scoring function (0 to 1) for candidate videos
  */
@@ -95,16 +103,21 @@ export function scoreCandidate(
   query: string,
   concepts: string[],
   targetDurationRange: "short" | "medium" | "long",
-  searchRank: number = 0
+  searchRank: number = 0,
+  subjectTerms: string[] = []
 ): number {
   const fullText = (candidate.title + " " + candidate.description).toLowerCase();
   const lowerTitle = candidate.title.toLowerCase();
 
   // Primary Subject Gate: If the query specifies a concrete subject (e.g., "spanish", "guitar", "vue", "python"),
   // the video MUST mention that subject in its title or description; otherwise it is completely disqualified (score: 0).
+  // Explicit subject terms replace guessing the subject from the query's first unusual word.
   const primarySubject = extractPrimarySubject(query);
-  if (primarySubject) {
-    const hasSubjectInFull = fullText.includes(primarySubject);
+  const subjects = subjectTerms.length > 0
+    ? subjectTerms.map((t) => t.toLowerCase())
+    : primarySubject ? [primarySubject] : [];
+  if (subjects.length > 0) {
+    const hasSubjectInFull = subjects.some((s) => fullText.includes(s));
     if (!hasSubjectInFull) {
       return 0; // Hard rejection: completely unrelated to target subject
     }
@@ -134,8 +147,8 @@ export function scoreCandidate(
   let score = 0;
 
   // 1. Primary Subject Title Match Reward (weight: 0.20)
-  if (primarySubject) {
-    if (lowerTitle.includes(primarySubject)) {
+  if (subjects.length > 0) {
+    if (subjects.some((s) => lowerTitle.includes(s))) {
       score += 0.20;
     } else {
       score += 0.05;
@@ -309,7 +322,8 @@ function parseViewCountText(text: string): number {
 export async function fetchYouTubeSearchDirect(
   query: string,
   concepts: string[],
-  targetDurationRange: "short" | "medium" | "long"
+  targetDurationRange: "short" | "medium" | "long",
+  subjectTerms: string[] = []
 ): Promise<CandidateVideo[]> {
   try {
     const encoded = encodeURIComponent(query);
@@ -373,7 +387,7 @@ export async function fetchYouTubeSearchDirect(
         isShort,
       };
 
-      const score = scoreCandidate(candidateBase, query, concepts, targetDurationRange, index);
+      const score = scoreCandidate(candidateBase, query, concepts, targetDurationRange, index, subjectTerms);
       if (score >= 0.10 && !isShort) {
         candidateList.push({
           ...candidateBase,
@@ -426,10 +440,12 @@ export function createSearchFallback(
 export async function searchAndRankVideos(
   query: string,
   concepts: string[],
-  targetDurationRange: "short" | "medium" | "long"
+  targetDurationRange: "short" | "medium" | "long",
+  subjectTerms: string[] = []
 ): Promise<{ candidates: CandidateVideo[]; isQuotaFallback: boolean }> {
   const apiKey = process.env.YOUTUBE_API_KEY;
-  const normalizedQuery = query.trim().toLowerCase();
+  // Results are cached after subject filtering, so the terms are part of the key
+  const normalizedQuery = [query.trim(), ...subjectTerms].join("|").toLowerCase();
 
   // 1. Check server-side cache
   const cached = searchCache.get(normalizedQuery);
@@ -439,7 +455,7 @@ export async function searchAndRankVideos(
 
   // If no API key configured, use live YouTube direct search extractor
   if (!apiKey) {
-    const directCandidates = await fetchYouTubeSearchDirect(query, concepts, targetDurationRange);
+    const directCandidates = await fetchYouTubeSearchDirect(query, concepts, targetDurationRange, subjectTerms);
     if (directCandidates.length > 0) {
       searchCache.set(normalizedQuery, { timestamp: Date.now(), data: directCandidates });
       return { candidates: directCandidates, isQuotaFallback: false };
@@ -469,7 +485,7 @@ export async function searchAndRankVideos(
 
     if (!searchRes.ok) {
       console.warn(`YouTube search API returned status ${searchRes.status}. Engaging direct search fallback.`);
-      const directCandidates = await fetchYouTubeSearchDirect(query, concepts, targetDurationRange);
+      const directCandidates = await fetchYouTubeSearchDirect(query, concepts, targetDurationRange, subjectTerms);
       if (directCandidates.length > 0) {
         searchCache.set(normalizedQuery, { timestamp: Date.now(), data: directCandidates });
         return { candidates: directCandidates, isQuotaFallback: false };
@@ -482,7 +498,7 @@ export async function searchAndRankVideos(
     const videoIds = items.map((i: any) => i.id?.videoId).filter(Boolean);
 
     if (videoIds.length === 0) {
-      const directCandidates = await fetchYouTubeSearchDirect(query, concepts, targetDurationRange);
+      const directCandidates = await fetchYouTubeSearchDirect(query, concepts, targetDurationRange, subjectTerms);
       if (directCandidates.length > 0) {
         searchCache.set(normalizedQuery, { timestamp: Date.now(), data: directCandidates });
         return { candidates: directCandidates, isQuotaFallback: false };
@@ -502,7 +518,7 @@ export async function searchAndRankVideos(
 
     if (!videosRes.ok) {
       console.warn(`YouTube videos.list error [${videosRes.status}]. Engaging direct search fallback.`);
-      const directCandidates = await fetchYouTubeSearchDirect(query, concepts, targetDurationRange);
+      const directCandidates = await fetchYouTubeSearchDirect(query, concepts, targetDurationRange, subjectTerms);
       if (directCandidates.length > 0) {
         searchCache.set(normalizedQuery, { timestamp: Date.now(), data: directCandidates });
         return { candidates: directCandidates, isQuotaFallback: false };
@@ -537,7 +553,7 @@ export async function searchAndRankVideos(
         isShort,
       };
 
-      const score = scoreCandidate(candidateBase, query, concepts, targetDurationRange, index);
+      const score = scoreCandidate(candidateBase, query, concepts, targetDurationRange, index, subjectTerms);
 
       if (score >= 0.15 && !isShort) {
         candidateList.push({
@@ -552,7 +568,7 @@ export async function searchAndRankVideos(
 
     // If candidateList is empty, fall back to direct YouTube search
     if (candidateList.length === 0) {
-      const directCandidates = await fetchYouTubeSearchDirect(query, concepts, targetDurationRange);
+      const directCandidates = await fetchYouTubeSearchDirect(query, concepts, targetDurationRange, subjectTerms);
       if (directCandidates.length > 0) {
         searchCache.set(normalizedQuery, { timestamp: Date.now(), data: directCandidates });
         return { candidates: directCandidates, isQuotaFallback: false };
@@ -568,7 +584,7 @@ export async function searchAndRankVideos(
     return { candidates: candidateList, isQuotaFallback: false };
   } catch (err) {
     console.error("YouTube search execution error, falling back to direct search:", err);
-    const directCandidates = await fetchYouTubeSearchDirect(query, concepts, targetDurationRange);
+    const directCandidates = await fetchYouTubeSearchDirect(query, concepts, targetDurationRange, subjectTerms);
     return { candidates: directCandidates, isQuotaFallback: directCandidates.length === 0 };
   }
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { generateAdaptiveReplan } from "@/lib/openai";
+import { AIModeSchema } from "@/types/plan";
 
 const RequestSchema = z.object({
   currentPlanTitle: z.string(),
@@ -10,6 +11,7 @@ const RequestSchema = z.object({
   remainingWeeks: z.number().default(4),
   hoursPerWeek: z.number().default(6),
   phases: z.array(z.any()),
+  aiMode: AIModeSchema.optional(),
 });
 
 export async function POST(req: NextRequest) {

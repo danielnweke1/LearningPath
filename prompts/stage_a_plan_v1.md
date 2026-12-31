@@ -17,6 +17,7 @@ You MUST respond with a valid JSON object matching this schema:
 {
   "refusal_reason": null,
   "clarifying_question": null,
+  "version_summary": "What this plan is, at most 10 words",
   "plan": {
     "title": "string",
     "summary": "string",
