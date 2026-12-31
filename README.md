@@ -72,7 +72,15 @@ YOUTUBE_API_KEY=your_youtube_api_key_here
 | `ANTHROPIC_API_KEY` | Uses Claude when no OpenAI key is set |
 | `OPENAI_API_KEY` | Uses GPT-4o (wins if both keys are set) |
 | `LLM_PROVIDER` | `anthropic` or `openai`; overrides the rules above |
-| `ANTHROPIC_MODEL` | Claude model, 4.6 or later (default `claude-opus-5-6`) |
+| `CLAUDE_MODE` | Default Claude mode: `economy`, `balanced` (default) or `best` |
+
+**Claude modes** (also selectable per plan with **AI Mode** on the form)
+
+| Mode | Video picks, quizzes, level test | Plans, theory, replanning |
+| :--- | :--- | :--- |
+| Economy | Haiku 5.5 | Haiku 5.5 |
+| Balanced | Haiku 5.5 | Sonnet 5.6 |
+| Best | Sonnet 5.6 | Sonnet 5.6 |
 
 > **Note**: Even without API keys, LearningPath runs smoothly with pre-computed instant demos (Cloud Security, Python Data Analysis, AI Engineering) and local synthesis fallbacks.
 
@@ -97,7 +105,7 @@ On your own machine, sign in through the browser and set `LLM_PROVIDER=anthropic
 ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
 ```
 
-To use a key instead, create one at [platform.claude.com](https://platform.claude.com/) and copy it into `ANTHROPIC_API_KEY` in `.env.local`. API usage is billed to your Claude Console organization. The default model, Claude Opus 5.6, requires 30-day data retention.
+To use a key instead, create one at [platform.claude.com/keys/api-keys](https://platform.claude.com/keys/api-keys) and copy it into `ANTHROPIC_API_KEY` in `.env.local`. API usage is billed to your Claude Console organization.
 
 </details>
 

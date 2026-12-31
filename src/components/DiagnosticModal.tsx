@@ -2,10 +2,11 @@
 
 import { useState } from "react";
 import { X, CheckCircle2, ChevronRight, HelpCircle, Loader2 } from "lucide-react";
-import { DiagnosticQuestion, SkillLevel } from "@/types/plan";
+import { AIMode, DiagnosticQuestion, SkillLevel } from "@/types/plan";
 
 interface DiagnosticModalProps {
   topic: string;
+  aiMode?: AIMode;
   isOpen: boolean;
   onClose: () => void;
   onApplyVerdict: (verdict: SkillLevel, reason: string, score: number) => void;
@@ -13,6 +14,7 @@ interface DiagnosticModalProps {
 
 export function DiagnosticModal({
   topic,
+  aiMode,
   isOpen,
   onClose,
   onApplyVerdict,
@@ -37,7 +39,7 @@ export function DiagnosticModal({
       const res = await fetch("/api/plan/diagnostic", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ topic: topic || "Software Engineering" }),
+        body: JSON.stringify({ topic: topic || "Software Engineering", aiMode }),
       });
       const data = await res.json();
       if (data.questions && data.questions.length > 0) {

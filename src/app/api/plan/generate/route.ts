@@ -130,7 +130,8 @@ export async function POST(req: NextRequest) {
             const selection = await selectVideosWithLLM(
               session,
               intake.currentLevel,
-              unusedCandidates
+              unusedCandidates,
+              intake.aiMode
             );
             session.video = selection.primary;
             session.alternate_video = selection.alternate;

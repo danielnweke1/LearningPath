@@ -2,10 +2,24 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import OpenAI from "openai";
 import type { z } from "zod";
+import { AIModeSchema, type AIMode } from "@/types/plan";
 
 export type LLMProvider = "anthropic" | "openai";
 
-const DEFAULT_ANTHROPIC_MODEL = "claude-opus-5-6";
+/** "choose" tasks pick or quiz; "write" tasks produce the teaching content. */
+type TaskKind = "choose" | "write";
+
+const HAIKU = "claude-haiku-5-5";
+const SONNET = "claude-sonnet-5-6";
+/** Takes over if Sonnet's safety classifiers decline a request. Haiku has no fallback. */
+const SONNET_FALLBACK = "claude-sonnet-5-5";
+
+const CLAUDE_MODELS: Record<AIMode, Record<TaskKind, string>> = {
+  economy: { choose: HAIKU, write: HAIKU },
+  balanced: { choose: HAIKU, write: SONNET },
+  best: { choose: SONNET, write: SONNET },
+};
+
 const OPENAI_MODEL = "gpt-4o";
 
 /** Reads a key, treating blanks and the .env.example placeholders as unset. */
@@ -35,11 +49,25 @@ export function getLLMProvider(): LLMProvider | null {
   return null;
 }
 
+/** Server default for plans that did not pick a mode: CLAUDE_MODE, else balanced. */
+function getDefaultMode(): AIMode {
+  const configured = process.env.CLAUDE_MODE?.trim().toLowerCase();
+  if (!configured) return "balanced";
+  const parsed = AIModeSchema.safeParse(configured);
+  if (parsed.success) return parsed.data;
+  console.warn(`Ignoring unknown CLAUDE_MODE "${configured}" (use economy, balanced or best).`);
+  return "balanced";
+}
+
 interface CompleteJSONParams<S extends z.ZodType = z.ZodType> {
   system: string;
   user: string;
   /** Shape Claude must return. Callers still validate the result themselves. */
   schema: S;
+  /** Claude only: with the mode, decides between Haiku and Sonnet. */
+  task: TaskKind;
+  /** Claude only: the mode chosen for this plan, if any. */
+  mode?: AIMode;
   /** Claude only: how much thinking the task deserves. */
   effort: "low" | "medium" | "high";
   /** OpenAI only: current Claude models reject sampling parameters. */
@@ -63,10 +91,12 @@ async function completeWithClaude(params: CompleteJSONParams): Promise<unknown> 
   const apiKey = readKey("ANTHROPIC_API_KEY");
   const client = apiKey ? new Anthropic({ apiKey }) : new Anthropic();
 
+  const model = CLAUDE_MODELS[params.mode ?? getDefaultMode()][params.task];
+
   // Streamed because a long curriculum can outlast a non-streaming request.
   const message = await client.beta.messages
     .stream({
-      model: process.env.ANTHROPIC_MODEL?.trim() || DEFAULT_ANTHROPIC_MODEL,
+      model,
       max_tokens: 64000,
       system: params.system,
       messages: [{ role: "user", content: params.user }],
@@ -74,9 +104,10 @@ async function completeWithClaude(params: CompleteJSONParams): Promise<unknown> 
         effort: params.effort,
         format: zodOutputFormat(params.schema),
       },
-      // Retries a safety-classifier decline on another Claude model.
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
+      ...(model === SONNET && {
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: [{ model: SONNET_FALLBACK }],
+      }),
     })
     .finalMessage();
 

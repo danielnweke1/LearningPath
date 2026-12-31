@@ -1,6 +1,7 @@
 import fs from "fs";
 import path from "path";
 import {
+  AIMode,
   IntakeInput,
   StageAResponse,
   StageAResponseSchema,
@@ -87,6 +88,8 @@ export async function generatePlanSkeleton(
         system: systemPrompt,
         user: `Generate the curriculum plan for this request:\n${userMessage}`,
         schema: PlanOutput,
+        task: "write",
+        mode: intake.aiMode,
         effort: "medium",
         temperature: 0.3,
       });
@@ -127,7 +130,8 @@ export async function selectVideosWithLLM(
     description: string;
     score: number;
     viewCount: number;
-  }>
+  }>,
+  aiMode?: AIMode
 ): Promise<{ primary: VideoRecommendation; alternate: VideoRecommendation }> {
   if (candidates.length === 0) {
     throw new Error("No candidates provided");
@@ -194,6 +198,8 @@ export async function selectVideosWithLLM(
         candidates: topCandidates,
       }),
       schema: VideoSelectionOutput,
+      task: "choose",
+      mode: aiMode,
       effort: "low",
       temperature: 0.3,
     });
@@ -282,7 +288,8 @@ export async function generateSessionCheckpoints(
   sessionTitle: string,
   objective: string,
   concepts: string[],
-  level: string
+  level: string,
+  aiMode?: AIMode
 ): Promise<CheckpointQuestion[]> {
   const provider = getLLMProvider();
   const systemPrompt = loadPrompt("stage_d_checkpoints_v1.md");
@@ -296,6 +303,8 @@ export async function generateSessionCheckpoints(
       system: systemPrompt,
       user: JSON.stringify({ sessionTitle, objective, concepts, level }),
       schema: CheckpointsOutput,
+      task: "choose",
+      mode: aiMode,
       effort: "low",
       temperature: 0.5,
     });
@@ -328,7 +337,9 @@ export async function generateAdaptiveReplan(params: {
   remainingWeeks: number;
   hoursPerWeek: number;
   phases: any[];
+  aiMode?: AIMode;
 }): Promise<ReplanPatch> {
+  const { aiMode, ...request } = params;
   const provider = getLLMProvider();
   const systemPrompt = loadPrompt("replan_v1.md");
 
@@ -339,8 +350,10 @@ export async function generateAdaptiveReplan(params: {
   try {
     const parsed = await completeJSON(provider, {
       system: systemPrompt,
-      user: JSON.stringify(params),
+      user: JSON.stringify(request),
       schema: ReplanOutput,
+      task: "write",
+      mode: aiMode,
       effort: "medium",
       temperature: 0.3,
     });
@@ -354,7 +367,10 @@ export async function generateAdaptiveReplan(params: {
 /**
  * Diagnostic Engine: Progressive Domain-Specific Questions
  */
-export async function generateDiagnosticQuestions(topic: string): Promise<DiagnosticQuestion[]> {
+export async function generateDiagnosticQuestions(
+  topic: string,
+  aiMode?: AIMode
+): Promise<DiagnosticQuestion[]> {
   const provider = getLLMProvider();
   const systemPrompt = loadPrompt("diagnostic_v1.md");
 
@@ -367,6 +383,8 @@ export async function generateDiagnosticQuestions(topic: string): Promise<Diagno
       system: systemPrompt,
       user: `Generate 5 progressive diagnostic questions for: "${sanitizeInput(topic, 100)}" spanning Beginner, Some experience, Intermediate, and Advanced.`,
       schema: DiagnosticOutput,
+      task: "choose",
+      mode: aiMode,
       effort: "low",
       temperature: 0.3,
     });
@@ -1027,7 +1045,9 @@ export async function generateTheoreticalDiscourse(params: {
   level?: string;
   goal?: string;
   speciality?: string;
+  aiMode?: AIMode;
 }): Promise<TheoreticalDiscourse> {
+  const { aiMode, ...request } = params;
   const provider = getLLMProvider();
   const systemPrompt = loadPrompt("discourse_v1.md");
 
@@ -1038,8 +1058,10 @@ export async function generateTheoreticalDiscourse(params: {
   try {
     const parsed = await completeJSON(provider, {
       system: systemPrompt,
-      user: `Produce an authoritative, deeply rigorous theoretical discourse for this session:\n${JSON.stringify(params, null, 2)}`,
+      user: `Produce an authoritative, deeply rigorous theoretical discourse for this session:\n${JSON.stringify(request, null, 2)}`,
       schema: DiscourseOutput,
+      task: "write",
+      mode: aiMode,
       effort: "medium",
       temperature: 0.35,
     });

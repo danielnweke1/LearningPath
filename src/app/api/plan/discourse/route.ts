@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { generateTheoreticalDiscourse } from "@/lib/openai";
+import { AIModeSchema } from "@/types/plan";
 import { checkRateLimit } from "@/lib/rate-limit";
 
 const RequestSchema = z.object({
@@ -11,6 +12,7 @@ const RequestSchema = z.object({
   level: z.string().default("Intermediate"),
   goal: z.string().optional(),
   speciality: z.string().optional(),
+  aiMode: AIModeSchema.optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -42,6 +44,7 @@ export async function POST(req: NextRequest) {
       level: data.level,
       goal: data.goal,
       speciality: data.speciality,
+      aiMode: data.aiMode,
     });
 
     return NextResponse.json({ discourse });

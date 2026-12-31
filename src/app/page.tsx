@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useMemo } from "react";
 import {
+  AIMode,
   Plan,
   PlanProgress,
   IntakeInput,
@@ -50,6 +51,7 @@ export default function Home() {
 
   const [isDiagnosticOpen, setIsDiagnosticOpen] = useState(false);
   const [diagnosticTopic, setDiagnosticTopic] = useState("");
+  const [diagnosticMode, setDiagnosticMode] = useState<AIMode | undefined>();
   const [diagnosticVerdict, setDiagnosticVerdict] = useState<{
     level: SkillLevel;
     reason: string;
@@ -258,8 +260,9 @@ export default function Home() {
         <LandingIntake
           onSubmit={handleStartCustomGeneration}
           onSelectDemo={handleSelectDemo}
-          onOpenDiagnostic={(topic) => {
+          onOpenDiagnostic={(topic, aiMode) => {
             setDiagnosticTopic(topic);
+            setDiagnosticMode(aiMode);
             setIsDiagnosticOpen(true);
           }}
           diagnosticVerdict={diagnosticVerdict}
@@ -285,6 +288,7 @@ export default function Home() {
       {/* Diagnostic Modal */}
       <DiagnosticModal
         topic={diagnosticTopic || "Software Engineering"}
+        aiMode={diagnosticMode}
         isOpen={isDiagnosticOpen}
         onClose={() => setIsDiagnosticOpen(false)}
         onApplyVerdict={(verdict, reason, score) => {

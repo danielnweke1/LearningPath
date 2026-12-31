@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import {
+  AIMode,
   Session,
   CheckpointQuestion,
   VideoRecommendation,
@@ -36,6 +37,28 @@ import {
   FileText,
 } from "lucide-react";
 
+// The desktop panel and mobile sheet are both mounted, so identical requests
+// share one call instead of paying for the same theory twice.
+const pendingDiscourse = new Map<string, Promise<{ discourse?: TheoreticalDiscourse }>>();
+
+function fetchDiscourse(body: string): Promise<{ discourse?: TheoreticalDiscourse }> {
+  const pending = pendingDiscourse.get(body);
+  if (pending) return pending;
+
+  const request = fetch("/api/plan/discourse", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body,
+  })
+    .then((res) => {
+      if (!res.ok) throw new Error(`Server returned ${res.status}`);
+      return res.json();
+    })
+    .finally(() => pendingDiscourse.delete(body));
+  pendingDiscourse.set(body, request);
+  return request;
+}
+
 interface SessionDetailProps {
   session: Session;
   isCompleted: boolean;
@@ -47,6 +70,7 @@ interface SessionDetailProps {
   onUpdateSession?: (updatedSession: Session) => void;
   planGoal?: string;
   planSpeciality?: string;
+  aiMode?: AIMode;
   isDemo?: boolean;
   phaseNumber?: number;
   phaseTitle?: string;
@@ -66,6 +90,7 @@ export function SessionDetail({
   onUpdateSession,
   planGoal = "Mastering Engineering Systems",
   planSpeciality = "",
+  aiMode,
   isDemo = false,
   phaseNumber,
   phaseTitle,
@@ -123,10 +148,8 @@ export function SessionDetail({
     setDiscourseError(null);
 
     try {
-      const res = await fetch("/api/plan/discourse", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      const data = await fetchDiscourse(
+        JSON.stringify({
           sessionTitle: session.title,
           objective: session.objective,
           concepts: session.concepts,
@@ -134,18 +157,13 @@ export function SessionDetail({
           goal: planGoal,
           speciality: planSpeciality,
           weekTheme: weekTheme || "",
-        }),
-      });
-
-      if (!res.ok) {
-        throw new Error(`Server returned ${res.status}`);
-      }
-
-      const data = await res.json();
+          aiMode,
+        })
+      );
       if (data.discourse && onUpdateSession) {
         const updated: Session = {
           ...session,
-          theory: data.discourse as TheoreticalDiscourse,
+          theory: data.discourse,
         };
         onUpdateSession(updated);
       }

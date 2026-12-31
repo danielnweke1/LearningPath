@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { SessionSchema, SkillLevelSchema } from "@/types/plan";
+import { AIModeSchema, SessionSchema, SkillLevelSchema } from "@/types/plan";
 import { searchAndRankVideos, createSearchFallback } from "@/lib/youtube";
 import { selectVideosWithLLM } from "@/lib/openai";
 
 const RequestSchema = z.object({
   sessions: z.array(SessionSchema),
   userLevel: SkillLevelSchema.default("Intermediate"),
+  aiMode: AIModeSchema.optional(),
 });
 
 export async function POST(req: NextRequest) {
@@ -17,7 +18,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Invalid request payload" }, { status: 400 });
     }
 
-    const { sessions, userLevel } = parsed.data;
+    const { sessions, userLevel, aiMode } = parsed.data;
     const enrichedSessions = [];
 
     for (const session of sessions) {
@@ -29,7 +30,7 @@ export async function POST(req: NextRequest) {
       );
 
       if (candidates.length >= 2 && !isQuotaFallback) {
-        const selection = await selectVideosWithLLM(session, userLevel, candidates);
+        const selection = await selectVideosWithLLM(session, userLevel, candidates, aiMode);
         enrichedSessions.push({
           ...session,
           video: selection.primary,

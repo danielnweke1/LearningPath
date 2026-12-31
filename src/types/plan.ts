@@ -28,6 +28,10 @@ export const LearningStyleSchema = z.enum([
 ]);
 export type LearningStyle = z.infer<typeof LearningStyleSchema>;
 
+// Which Claude models to use: economy = Haiku, best = Sonnet, balanced = both
+export const AIModeSchema = z.enum(["economy", "balanced", "best"]);
+export type AIMode = z.infer<typeof AIModeSchema>;
+
 // Intake Input Schema
 export const IntakeInputSchema = z.object({
   goal: z.string().min(2, "Goal must be at least 2 characters").max(300),
@@ -44,6 +48,7 @@ export const IntakeInputSchema = z.object({
       score: z.number(),
     })
     .optional(),
+  aiMode: AIModeSchema.optional(),
 });
 export type IntakeInput = z.infer<typeof IntakeInputSchema>;
 

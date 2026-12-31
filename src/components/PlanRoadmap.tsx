@@ -377,6 +377,7 @@ export function PlanRoadmap({
           remainingWeeks: plan.intake.targetWeeks - activeWeekNumber + 1,
           hoursPerWeek: plan.intake.hoursPerWeek,
           phases: plan.phases,
+          aiMode: plan.intake.aiMode,
         }),
       });
 
@@ -788,6 +789,7 @@ export function PlanRoadmap({
               onUpdateSession={handleUpdateSession}
               planGoal={plan.intake?.goal || plan.title}
               planSpeciality={plan.intake?.speciality || ""}
+              aiMode={plan.intake?.aiMode}
               isDemo={isDemo}
             />
           </aside>
@@ -820,6 +822,7 @@ export function PlanRoadmap({
                   onUpdateSession={handleUpdateSession}
                   planGoal={plan.intake?.goal || plan.title}
                   planSpeciality={plan.intake?.speciality || ""}
+                  aiMode={plan.intake?.aiMode}
                   isDemo={isDemo}
                 />
               </div>
